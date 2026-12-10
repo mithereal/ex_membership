@@ -14,7 +14,7 @@ defmodule Membership.Repo.Migrations.AddMeteringAndFeatureLimits do
       add(:aggregation_type, :string, default: "sum", null: false)
       add(:reset_period, :string, default: "billing_cycle", null: false)
       add(:active, :boolean, default: true, null: false)
-      add(:metadata, :map, default: %{}, null: false
+      add(:metadata, :map, default: %{}, null: false)
 
       timestamps(type: :utc_datetime_usec)
     end
