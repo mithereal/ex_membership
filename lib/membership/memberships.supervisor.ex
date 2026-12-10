@@ -2,21 +2,27 @@ defmodule Membership.Memberships.Supervisor do
   use DynamicSupervisor
 
   @moduledoc """
-  Service Supervisor
-    this will supervise the memberships
+  DynamicSupervisor managing active member GenServers (delegates worker module to `Membership.member_server()`).
   """
-
-  alias Membership.Member.Server, as: SERVER
 
   @name :memberships_supervisor
   @registry_name :active_memberships
 
-  def child_spec() do
+  def child_spec(opts \\ []) do
     %{
       id: __MODULE__,
-      start: {__MODULE__, :start_link, []},
+      start: {__MODULE__, :start_link, [opts]},
       type: :supervisor
     }
+  end
+
+  def start_link(init_arg \\ []) do
+    DynamicSupervisor.start_link(__MODULE__, init_arg, name: @name)
+  end
+
+  @impl true
+  def init(_) do
+    DynamicSupervisor.init(strategy: :one_for_one)
   end
 
   def reload(member) do
@@ -25,37 +31,13 @@ defmodule Membership.Memberships.Supervisor do
     {:ok, member}
   end
 
-  def start_link(init_arg) do
-    DynamicSupervisor.start_link(__MODULE__, init_arg, name: @name)
-  end
-
-  def start_link() do
-    DynamicSupervisor.start_link(__MODULE__, [], name: @name)
-  end
-
-  @impl true
-  def init(_) do
-    DynamicSupervisor.init(strategy: :one_for_one)
-  end
-
   def start(data) do
-    child_spec = {SERVER, data}
-
-    {status, pid} = DynamicSupervisor.start_child(@name, child_spec)
-
-    {status, pid}
+    server = Membership.member_server()
+    DynamicSupervisor.start_child(@name, {server, data})
   end
 
-  def stop(member) do
-    case Registry.lookup(@registry_name, member.identifier) do
-      [] ->
-        :ok
-
-      [{pid, _}] ->
-        Process.exit(pid, :shutdown)
-        :ok
-    end
-  end
+  def stop(%{identifier: id}), do: stop(id, @registry_name)
+  def stop(id), do: stop(id, @registry_name)
 
   def stop(id, registry_name) do
     case Registry.lookup(registry_name, id) do
@@ -63,37 +45,27 @@ defmodule Membership.Memberships.Supervisor do
         :ok
 
       [{pid, _}] ->
-        Process.exit(pid, :shutdown)
+        DynamicSupervisor.terminate_child(@name, pid)
         :ok
     end
   end
 
-  def update({:ok, member}) do
-    SERVER.via_tuple(member.identifier)
-    |> GenServer.cast({:update, member})
-  end
+  def update({:ok, member}), do: update(member)
 
   def update(member) do
-    SERVER.via_tuple(member.identifier)
+    Membership.member_server().via_tuple(member.identifier)
     |> GenServer.cast({:update, member})
   end
 
-  def update_children() do
+  def update_children do
     list()
-    |> Enum.each(fn x ->
-      SERVER.via_tuple(x)
+    |> Enum.each(fn id ->
+      Membership.member_server().via_tuple(id)
       |> GenServer.cast(:update)
     end)
   end
 
-  def whereis(id) do
-    case Registry.lookup(@registry_name, id) do
-      [{pid, _}] -> pid
-      [] -> nil
-    end
-  end
-
-  def whereis(id, registry_name) do
+  def whereis(id, registry_name \\ @registry_name) do
     case Registry.lookup(registry_name, id) do
       [{pid, _}] -> pid
       [] -> nil
@@ -101,56 +73,18 @@ defmodule Membership.Memberships.Supervisor do
   end
 
   def find_or_create(id) do
-    if process_exists?(id) do
-      {:ok, id}
-    else
-      id |> start
-    end
+    if process_exists?(id), do: {:ok, id}, else: start(id)
   end
 
-  def exists?(id) do
-    case Registry.lookup(@registry_name, id) do
-      [] -> false
-      _ -> true
-    end
-  end
+  def exists?(id, registry_name \\ @registry_name), do: whereis(id, registry_name) != nil
+  def process_exists?(hash, registry_name \\ @registry_name), do: exists?(hash, registry_name)
 
-  def exists?(id, registry_name) do
-    case Registry.lookup(registry_name, id) do
-      [] -> false
-      _ -> true
-    end
-  end
-
-  def list do
+  def list(registry_name \\ @registry_name) do
     DynamicSupervisor.which_children(@name)
-    |> Enum.map(fn {_, account_proc_pid, _, _} ->
-      Registry.keys(@registry_name, account_proc_pid)
-      |> List.first()
+    |> Enum.map(fn {_, pid, _, _} ->
+      Registry.keys(registry_name, pid) |> List.first()
     end)
+    |> Enum.reject(&is_nil/1)
     |> Enum.sort()
-  end
-
-  def list(registry_name) do
-    DynamicSupervisor.which_children(@name)
-    |> Enum.map(fn {_, account_proc_pid, _, _} ->
-      Registry.keys(registry_name, account_proc_pid)
-      |> List.first()
-    end)
-    |> Enum.sort()
-  end
-
-  def process_exists?(hash, registry_name) do
-    case Registry.lookup(registry_name, hash) do
-      [] -> false
-      _ -> true
-    end
-  end
-
-  def process_exists?(hash) do
-    case Registry.lookup(@registry_name, hash) do
-      [] -> false
-      _ -> true
-    end
   end
 end

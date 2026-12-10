@@ -151,21 +151,25 @@ defmodule Membership do
   def load_ets_data(current_module \\ __MODULE__) do
     require Logger
 
-    status = Membership.Permissions.Supervisor.start(current_module)
+    status = permissions_supervisor().start(current_module)
 
     case status do
+      {:error, {:already_started, _pid}} ->
+        :ok
+
       {:error, error} ->
-        Logger.error(error)
+        Logger.error(inspect(error))
         :ok
 
       {:ok, _} ->
         Map.__info__(:functions)
         |> Enum.filter(fn {x, _} -> Enum.member?(ignored_functions(), x) end)
         |> Enum.each(fn {x, _} ->
-          Membership.Permission.Server.insert(current_module, x, [])
+          permission_server().insert(current_module, x, [])
         end)
     end
   end
+
 
   @doc """
   Macro for wrapping protected code
@@ -268,51 +272,39 @@ defmodule Membership do
       end
 
   """
-  defmacro calculated(current_member, func_name)
-           when is_atom(func_name) do
+    defmacro calculated(current_member, func_name) when is_atom(func_name) do
     quote do
-      {:ok, current_member} = Membership.Member.Server.show(unquote(current_member))
-
+      server = Membership.member_server()
+      {:ok, current_member} = server.show(unquote(current_member))
       rules = unquote(func_name)(current_member)
-
-      data = {unquote(func_name), rules}
-
-      Membership.Member.Server.add_to_calculated_registry(current_member, data)
+      server.add_to_calculated_registry(current_member, {unquote(func_name), rules})
     end
   end
 
   defmacro calculated(current_member, callback, func_name) when is_atom(func_name) do
     quote do
-      {:ok, current_member} = Membership.Member.Server.show(unquote(current_member))
-
+      server = Membership.member_server()
+      {:ok, current_member} = server.show(unquote(current_member))
       result = apply(unquote(callback), [current_member])
-
-      data = {unquote(func_name), [result]}
-
-      Membership.Member.Server.add_to_calculated_registry(current_member, data)
+      server.add_to_calculated_registry(current_member, {unquote(func_name), [result]})
     end
   end
 
   defmacro calculated(current_member, func_name, bindings) when is_atom(func_name) do
     quote do
-      {:ok, current_member} = Membership.Member.Server.show(unquote(current_member))
+      server = Membership.member_server()
+      {:ok, current_member} = server.show(unquote(current_member))
       result = unquote(func_name)(current_member, unquote(bindings))
-
-      data = {unquote(func_name), [result]}
-
-      Membership.Member.Server.add_to_calculated_registry(current_member, data)
+      server.add_to_calculated_registry(current_member, {unquote(func_name), [result]})
     end
   end
 
-  defmacro calculated(current_member, callback, bindings, func_name)
-           when is_atom(func_name) do
+  defmacro calculated(current_member, callback, bindings, func_name) when is_atom(func_name) do
     quote do
-      {:ok, current_member} = Membership.Member.Server.show(unquote(current_member))
+      server = Membership.member_server()
+      {:ok, current_member} = server.show(unquote(current_member))
       result = apply(unquote(callback), [current_member, unquote(bindings)])
-
-      data = {unquote(func_name), [result]}
-
-      Membership.Member.Server.add_to_calculated_registry(current_member, data)
+      server.add_to_calculated_registry(current_member, {unquote(func_name), [result]})
     end
   end
 
@@ -394,7 +386,7 @@ defmodule Membership do
         end
 
       calculated_rules =
-        Membership.Member.Server.fetch_from_calculated_registry(current_member, func_name)
+        member_server().fetch_from_calculated_registry(current_member, func_name)
 
       calculated_rules =
         case calculated_rules do
@@ -497,68 +489,57 @@ defmodule Membership do
   end
 
   @doc false
-  @spec load_and_store_member!(integer(), map()) :: {:ok, Membership.Member.t()}
-  def load_and_store_member!(member_id, opts) when is_integer(member_id) do
-    opts =
-      case is_nil(opts) do
-        true -> %{}
-        false -> opts
-      end
-
+  @spec load_and_store_member!(integer() | binary(), map()) :: Membership.Member.t() | nil
+  def load_and_store_member!(member_id, opts) when is_integer(member_id) or is_binary(member_id) do
+    opts = opts || %{}
     repo = Membership.Repo.repo()
+    sup = memberships_supervisor()
 
     member = repo.get!(Membership.Member, member_id) |> Map.merge(opts)
-    status = Membership.Memberships.Supervisor.start(member)
 
-    case status do
-      {:ok, _} -> member
-      {:error, {:already_started, _}} -> Membership.Memberships.Supervisor.update(member)
-      {:error, _} -> nil
+    case sup.start(member) do
+      {:ok, _} ->
+        member
+
+      {:error, {:already_started, _}} ->
+        sup.update(member)
+        member
+
+      {:error, _} ->
+        nil
     end
   end
 
   @doc false
-  @spec load_and_store_member!(Membership.Member.t(), map()) :: {:ok, Membership.Member.t()}
+  @spec load_and_store_member!(Membership.Member.t(), map()) :: Membership.Member.t()
   def load_and_store_member!(%Membership.Member{} = member, opts) do
     repo = Membership.Repo.repo()
+    sup = memberships_supervisor()
     member = repo.get!(Membership.Member, member.id)
 
-    case is_nil(opts) do
-      true ->
-        status = Membership.Memberships.Supervisor.start(member)
+    if is_nil(opts) or opts == %{} do
+      case sup.start(member) do
+        {:ok, _} -> member
+        {:error, {:already_started, _}} -> member
+      end
+    else
+      member = Map.merge(member, opts)
 
-        case status do
-          {:ok, _} -> member
-          {:error, {:already_started, _}} -> member
-        end
+      case sup.start(member) do
+        {:ok, _} ->
+          member
 
-      false ->
-        member = member |> Map.merge(opts)
-
-        status = Membership.Memberships.Supervisor.start(member)
-
-        case status do
-          {:ok, _} ->
-            member
-
-          {:error, {:already_started, _pid}} ->
-            status = Membership.Memberships.Supervisor.reload(member)
-
-            case status do
-              {:ok, _} ->
-                member
-
-              _ ->
-                member
-            end
-        end
+        {:error, {:already_started, _pid}} ->
+          {:ok, reloaded} = sup.reload(member)
+          reloaded
+      end
     end
   end
 
   @doc false
-  @spec unload_member!(Membership.Member.t()) :: {:ok, Membership.Member.t()}
+  @spec unload_member!(Membership.Member.t()) :: :ok
   def unload_member!(%Membership.Member{} = member) do
-    Membership.Memberships.Supervisor.stop(member.identifier)
+    memberships_supervisor().stop(member.identifier)
   end
 
   @doc false
@@ -654,6 +635,8 @@ defmodule Membership do
     end
   end
 
+  
+
   @doc """
   Requires a feature within permissions block
 
@@ -700,6 +683,72 @@ defmodule Membership do
     |> Enum.map(&Module.concat/1)
   end
 
+    @doc """
+  Returns the configured metering implementation (defaults to `Membership.Metering`).
+  Override in parent app via `config :ex_membership, metering: MyApp.CustomMetering`.
+  """
+  def metering do
+    Application.get_env(:ex_membership, :metering, Membership.Metering)
+  end
+
+  @doc """
+  Returns the configured rating implementation (defaults to `Membership.Rating`).
+  Override in parent app via `config :ex_membership, rating: MyApp.CustomRating`.
+  """
+  def rating do
+    Application.get_env(:ex_membership, :rating, Membership.Rating)
+  end
+
+  @doc """
+  Checks whether a member has remaining quota for a metered resource.
+  """
+  @spec within_quota?(any(), atom() | String.t(), pos_integer()) :: boolean()
+  def within_quota?(member, meter_slug, units \\ 1) do
+    metering().within_quota?(member, meter_slug, units)
+  end
+
+  @doc """
+  Records an idempotent metered usage event against the member's active balance.
+  """
+  def record_usage(member, meter_slug, quantity \\ 1, opts \\ []) do
+    metering().record_usage(member, meter_slug, quantity, opts)
+  end
+
+  @doc """
+  Grants one-time prepaid top-up units to a member's open balance for a meter.
+  """
+  def grant_topup(member, meter_slug, units, opts \\ []) do
+    metering().grant_topup(member, meter_slug, units, opts)
+  end
+
+  @doc """
+  Freezes open balances for a billing period and returns rated overage line items.
+  """
+  def freeze_and_rate(member, period_start, period_end) do
+    rating().freeze_and_rate(member, period_start, period_end)
+  end
+
+  def role_server, do: Application.get_env(:ex_membership, :role_server, Membership.Role.Server)
+  def member_server, do: Application.get_env(:ex_membership, :member_server, Membership.Member.Server)
+  def permission_server, do: Application.get_env(:ex_membership, :permission_server, Membership.Permission.Server)
+  def plan_server, do: Application.get_env(:ex_membership, :plan_server, Membership.Plan.Server)
+  def memberships_supervisor, do: Application.get_env(:ex_membership, :memberships_supervisor, Membership.Memberships.Supervisor)
+  def permissions_supervisor, do: Application.get_env(:ex_membership, :permissions_supervisor, Membership.Permissions.Supervisor)
+
+
+  @doc """
+  DSL helper inside `permissions` blocks to gate a function on metered quota.
+  """
+  defmacro within_quota(current_member, meter_slug, units \\ 1, func_name \\ :within_quota) do
+    quote do
+      server = Membership.member_server()
+      {:ok, current_member} = server.show(unquote(current_member))
+      result = Membership.within_quota?(current_member, unquote(meter_slug), unquote(units))
+      server.add_to_calculated_registry(current_member, {unquote(func_name), [result]})
+    end
+  end
+
+
   @doc """
   List version.
 
@@ -738,7 +787,13 @@ defmodule Membership do
             admin: Membership.PlanFeatureAdmin,
             schema: Membership.PlanFeatures
           ]
-        ]
+        ],
+          meter: [admin: Membership.MeterAdmin, schema: Membership.Meter],
+          plan_allowance: [admin: Membership.PlanAllowanceAdmin, schema: Membership.PlanAllowance],
+          feature_limit: [admin: Membership.FeatureLimitAdmin, schema: Membership.FeatureLimit],
+          usage_balance: [admin: Membership.UsageBalanceAdmin, schema: Membership.UsageBalance],
+          usage_event: [admin: Membership.UsageEventAdmin, schema: Membership.UsageEvent]
+
       ]
     ]
   end

@@ -1,8 +1,8 @@
 defmodule Membership.MixProject do
   use Mix.Project
 
-  @version "1.0.9"
-  @source_url "https://github.com/mithereal/ex_membership"
+  @version "1.1.0"
+  @source_url "https://github.com/ex_membership"
 
   def project do
     [
@@ -24,11 +24,9 @@ defmodule Membership.MixProject do
     ]
   end
 
-  # Specifies which paths to compile per environment.
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
-  # Run "mix help compile.app" to learn about applications.
   def application do
     [
       extra_applications: [:logger, :runtime_tools],
@@ -36,7 +34,6 @@ defmodule Membership.MixProject do
     ]
   end
 
-  # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
       {:ecto, "~> 3.10"},
@@ -59,21 +56,21 @@ defmodule Membership.MixProject do
     ]
   end
 
-  defp description() do
-    "Elixir ACL library for managing user features, plans and roles with support of ecto and compatibility with absinthe"
+  defp description do
+    "Elixir ACL library for managing user features, plans, roles, and metered usage limits with Ecto and Absinthe compatibility"
   end
 
-  defp package() do
+   defp package do
     [
-      files: ~w(lib priv/repo/migrations .formatter.exs mix.exs README*),
+      files: ~w(lib priv .formatter.exs mix.exs README* ASH.md),
       licenses: ["GPL"],
-      links: %{"GitHub" => "https://github.com/mithereal/ex_membership"}
+      links: %{"GitHub" => "https://github.com/ex_mambership"}
     ]
   end
 
-  defp docs() do
+  defp docs do
     [
-      extras: ["README.md"],
+      extras: ["README.md", "ASH.md"],
       main: "readme",
       homepage_url: @source_url,
       source_ref: "v#{@version}",
@@ -82,13 +79,24 @@ defmodule Membership.MixProject do
         Models: [
           Membership.Member,
           Membership.Plan,
-          Membership.Role
+          Membership.Role,
+          Membership.Feature,
+          Membership.Meter,
+          Membership.PlanAllowance,
+          Membership.FeatureLimit,
+          Membership.UsageBalance,
+          Membership.UsageEvent
+        ],
+        Metering: [
+          Membership.Metering,
+          Membership.Rating
         ]
       ]
     ]
   end
 
-  defp dialyzer() do
+
+  defp dialyzer do
     [
       plt_add_deps: :transitive,
       plt_add_apps: [:ex_unit, :mix],
@@ -110,11 +118,10 @@ defmodule Membership.MixProject do
         "ecto.migrate --quiet",
         "test"
       ],
-      c: "compile",
       setup: ["run priv/repo/seeds.exs"],
       "ecto.setup": ["ecto.create", "ecto.migrate"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
-      install: ["Membership.install", "ecto.setup"]
+      install: ["membership.install", "ecto.setup"]
     ]
   end
 end

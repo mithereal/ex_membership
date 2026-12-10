@@ -43,6 +43,8 @@ defmodule Membership.Member do
       on_replace: :delete
     )
 
+    has_many(:usage_balances, Membership.UsageBalance, foreign_key: :member_id)
+
     timestamps()
   end
 
@@ -321,9 +323,15 @@ defmodule Membership.Member do
           feature_removals
       )
 
-    changeset(member)
-    |> put_change(:features, features)
-    |> repo.update!()
+    updated_member =
+      changeset(member)
+      |> put_change(:features, features)
+      |> repo.update!()
+
+    {period_start, period_end} = Membership.Metering.current_month_bounds()
+    Membership.metering().sync_cycle_balances(updated_member, period_start, period_end)
+
+    updated_member
   end
 
   def build(name) do

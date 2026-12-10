@@ -1,13 +1,12 @@
 defmodule Membership.Role do
   @moduledoc """
-  Role is main representation of feature flags assigned to a role
+  Role is the main representation of feature flags assigned to a role.
   """
 
   use Membership.Schema
   import Ecto.Query
 
   alias Membership.Role
-  alias Membership.Role.Server
   alias Membership.Feature
   alias Membership.RoleFeatures
 
@@ -36,75 +35,47 @@ defmodule Membership.Role do
   end
 
   def build(identifier, name) do
-    changeset(%Role{}, %{
-      identifier: identifier,
-      name: name
-    })
+    changeset(%Role{}, %{identifier: identifier, name: name})
     |> Ecto.Changeset.apply_changes()
   end
 
   def create(identifier, name, features \\ []) do
     repo = Membership.Repo.repo()
 
-    role =
-      changeset(%Role{}, %{
-        identifier: identifier,
-        name: name
-      })
+    {:ok, role} =
+      changeset(%Role{}, %{identifier: identifier, name: name})
       |> repo.insert_or_update()
 
-    Enum.map(features, fn f ->
-      Feature.create(f.identifier, f.name)
-      |> Feature.grant(role)
+    Enum.each(features, fn f ->
+      {:ok, feature} = Feature.create(f.identifier, f.name)
+      grant(role, feature)
     end)
+
+    {:ok, role}
   end
 
   def table, do: :membership_roles
 
-  @doc """
-  Grant given grant type to a feature.
-
-  ## Examples
-
-  Function accepts either `Membership.Role` or `Membership.Feature` grants.
-  Function is merging existing grants with the new ones, so calling grant with same
-  grants will not duplicate entries in table.
-
-  To grant particular feature to a given role
-
-      iex> Membership.Role.grant(%Membership.Feature{id: 1}, %Membership.Role{id: 1})
-
-  To grant particular feature to a given role
-
-      iex> Membership.Role.grant(%Membership.Role{id: 1}, %Membership.Feature{id: 1})
-
-  """
-
-  @spec grant(Role.t(), Role.t() | Feature.t()) :: Member.t()
+  @spec grant(Role.t() | map(), Role.t() | Feature.t()) :: any()
   def grant(%Role{id: id} = _role, %Feature{id: feature_id} = _feature) do
-    # Preload Role features
     repo = Membership.Repo.repo()
     role = Role |> repo.get!(id)
     feature = Feature |> repo.get!(feature_id)
 
     revoke(feature, role)
 
-    %RoleFeatures{role_id: role.id, feature_id: feature.id}
-    |> repo.insert()
+    res =
+      %RoleFeatures{role_id: role.id, feature_id: feature.id}
+      |> repo.insert()
 
-    Server.reload()
+    Membership.role_server().reload()
+    res
   end
 
-  def grant(%{role: %Role{id: _pid} = role}, %Feature{id: _id} = feature) do
-    grant(role, feature)
-  end
+  def grant(%{role: %Role{} = role}, %Feature{} = feature), do: grant(role, feature)
 
-  def grant(%{role_id: id}, %Feature{id: _id} = feature) do
-    repo = Membership.Repo.repo()
-
-    Role
-    |> repo.get!(id)
-    |> grant(feature)
+  def grant(%{role_id: id}, %Feature{} = feature) do
+    Membership.Repo.repo() |> then(& &1.get!(Role, id)) |> grant(feature)
   end
 
   def grant(%Feature{id: feature_id} = _feature, %Role{id: id} = _role) do
@@ -114,79 +85,49 @@ defmodule Membership.Role do
 
     revoke(feature, role)
 
-    %RoleFeatures{role_id: role.id, feature_id: feature.id}
-    |> repo.insert()
+    res =
+      %RoleFeatures{role_id: role.id, feature_id: feature.id}
+      |> repo.insert()
 
-    Server.reload()
+    Membership.role_server().reload()
+    res
   end
 
-  def grant(%{feature: feature}, %Role{id: _id} = role) do
-    grant(role, feature)
-  end
-
-  def grant(%{feature_id: id}, %Role{id: _id} = role) do
-    grant(role, %Feature{id: id})
-  end
-
+  def grant(%{feature: feature}, %Role{} = role), do: grant(role, feature)
+  def grant(%{feature_id: id}, %Role{} = role), do: grant(role, %Feature{id: id})
   def grant(_, _), do: raise(ArgumentError, message: "Bad arguments for giving grant")
-
   def grant(_, _, _), do: raise(ArgumentError, message: "Bad arguments for giving grant")
-
-  @doc """
-  Revoke given grant type from a member.
-
-  ## Examples
-
-  Function accepts either `Membership.Role` or `Membership.Feature` grants.
-  Function is directly opposite of `Membership.Member.grant/2`
-
-  To revoke particular feature from a given plan
-
-      iex> Membership.Role.revoke(%Membership.Feature{id: 1}, %Membership.Role{id: 1})
-
-  To revoke particular plan from a given feature
-
-      iex> Membership.Role.revoke(%Membership.Role{id: 1}, %Membership.Feature{id: 1})
-
-  """
-  @spec revoke(Role.t(), Role.t() | Feature.t()) :: Member.t()
-  def revoke(%Role{id: id} = _, %Feature{id: _id} = feature) do
+  @spec revoke(Role.t() | map(), Role.t() | Feature.t()) :: any()
+  def revoke(%Role{id: id} = _, %Feature{} = feature) do
     repo = Membership.Repo.repo()
 
-    from(pa in RoleFeatures)
-    |> where([pr], pr.role_id == ^id and pr.feature_id == ^feature.id)
-    |> repo.delete_all()
+    res =
+      from(pa in RoleFeatures)
+      |> where([pr], pr.role_id == ^id and pr.feature_id == ^feature.id)
+      |> repo.delete_all()
+
+    Membership.role_server().reload()
+    res
   end
 
-  def revoke(%{role: %Role{id: _pid} = role}, %Feature{id: _id} = feature) do
-    revoke(role, feature)
-  end
+  def revoke(%{role: %Role{} = role}, %Feature{} = feature), do: revoke(role, feature)
+  def revoke(%{role_id: id}, %Feature{} = feature), do: revoke(%Role{id: id}, feature)
 
-  def revoke(%{feature_id: id}, %Feature{id: _id} = feature) do
-    revoke(%Role{id: id}, feature)
-  end
-
-  def revoke(%Feature{id: id} = _, %Role{id: _id} = role) do
+  def revoke(%Feature{id: id} = _, %Role{} = role) do
     repo = Membership.Repo.repo()
 
-    from(pa in RoleFeatures)
-    |> where([pr], pr.feature_id == ^id and pr.role_id == ^role.id)
-    |> repo.delete_all()
+    res =
+      from(pa in RoleFeatures)
+      |> where([pr], pr.feature_id == ^id and pr.role_id == ^role.id)
+      |> repo.delete_all()
+
+    Membership.role_server().reload()
+    res
   end
 
-  def revoke(
-        %{feature: %Feature{id: _pid} = feature},
-        %Role{id: _id} = role
-      ) do
-    revoke(role, feature)
-  end
-
-  def revoke(%{feature_id: id}, %Role{id: _id} = role) do
-    revoke(%Feature{id: id}, role)
-  end
-
+  def revoke(%{feature: %Feature{} = feature}, %Role{} = role), do: revoke(role, feature)
+  def revoke(%{feature_id: id}, %Role{} = role), do: revoke(%Feature{id: id}, role)
   def revoke(_, _), do: raise(ArgumentError, message: "Bad arguments for revoking grant")
-
   def revoke(_, _, _), do: raise(ArgumentError, message: "Bad arguments for revoking grant")
 
   def load_role_feature(role, %{
@@ -196,15 +137,12 @@ defmodule Membership.Role do
       }) do
     repo = Membership.Repo.repo()
 
-    FeatureRoles
-    |> where(
-      [e],
-      e.role_id == ^role.id and e.feature_id == ^feature_id
-    )
+    RoleFeatures
+    |> where([e], e.role_id == ^role.id and e.feature_id == ^feature_id)
     |> repo.one()
   end
 
-  def all() do
+  def all do
     repo = Membership.Repo.repo()
 
     repo.all(Membership.Role)
@@ -214,6 +152,4 @@ defmodule Membership.Role do
       {x.identifier, features}
     end)
   end
-
-  def table, do: :membership_roles
 end

@@ -2,29 +2,22 @@ defmodule Membership.Permissions.Supervisor do
   use DynamicSupervisor
 
   @moduledoc """
-  Module Permissions Supervisor
-    this will supervise the permissions
+  DynamicSupervisor managing per-module ETS permission workers (delegates to `Membership.permission_server()`).
   """
-
-  alias Membership.Permission.Server, as: SERVER
 
   @name :module_permissions_supervisor
   @registry_name :module_permissions
 
-  def child_spec() do
+  def child_spec(opts \\ []) do
     %{
       id: __MODULE__,
-      start: {__MODULE__, :start_link, []},
+      start: {__MODULE__, :start_link, [opts]},
       type: :supervisor
     }
   end
 
-  def start_link(init_arg) do
+  def start_link(init_arg \\ []) do
     DynamicSupervisor.start_link(__MODULE__, init_arg, name: @name)
-  end
-
-  def start_link() do
-    DynamicSupervisor.start_link(__MODULE__, [], name: @name)
   end
 
   @impl true
@@ -33,49 +26,30 @@ defmodule Membership.Permissions.Supervisor do
   end
 
   def start(data) do
-    child_spec = {SERVER, data}
-
-    DynamicSupervisor.start_child(@name, child_spec)
+    server = Membership.permission_server()
+    DynamicSupervisor.start_child(@name, {server, data})
   end
 
-  def stop(id) do
-    case Registry.lookup(@registry_name, id) do
-      [] ->
-        :ok
-
-      [{pid, _}] ->
-        Process.exit(pid, :shutdown)
-        :ok
-    end
-  end
-
-  def stop(id, registry_name) do
+  def stop(id, registry_name \\ @registry_name) do
     case Registry.lookup(registry_name, id) do
       [] ->
         :ok
 
       [{pid, _}] ->
-        Process.exit(pid, :shutdown)
+        DynamicSupervisor.terminate_child(@name, pid)
         :ok
     end
   end
 
-  def update_children() do
+  def update_children do
     list()
-    |> Enum.each(fn x ->
-      SERVER.via_tuple(x)
+    |> Enum.each(fn id ->
+      Membership.permission_server().via_tuple(id)
       |> GenServer.cast(:update)
     end)
   end
 
-  def whereis(id) do
-    case Registry.lookup(@registry_name, id) do
-      [{pid, _}] -> pid
-      [] -> nil
-    end
-  end
-
-  def whereis(id, registry_name) do
+  def whereis(id, registry_name \\ @registry_name) do
     case Registry.lookup(registry_name, id) do
       [{pid, _}] -> pid
       [] -> nil
@@ -83,56 +57,18 @@ defmodule Membership.Permissions.Supervisor do
   end
 
   def find_or_create(id) do
-    if process_exists?(id) do
-      {:ok, id}
-    else
-      id |> start
-    end
+    if process_exists?(id), do: {:ok, id}, else: start(id)
   end
 
-  def exists?(id) do
-    case Registry.lookup(@registry_name, id) do
-      [] -> false
-      _ -> true
-    end
-  end
+  def exists?(id, registry_name \\ @registry_name), do: whereis(id, registry_name) != nil
+  def process_exists?(hash, registry_name \\ @registry_name), do: exists?(hash, registry_name)
 
-  def exists?(id, registry_name) do
-    case Registry.lookup(registry_name, id) do
-      [] -> false
-      _ -> true
-    end
-  end
-
-  def list do
+  def list(registry_name \\ @registry_name) do
     DynamicSupervisor.which_children(@name)
-    |> Enum.map(fn {_, account_proc_pid, _, _} ->
-      Registry.keys(@registry_name, account_proc_pid)
-      |> List.first()
+    |> Enum.map(fn {_, pid, _, _} ->
+      Registry.keys(registry_name, pid) |> List.first()
     end)
+    |> Enum.reject(&is_nil/1)
     |> Enum.sort()
-  end
-
-  def list(registry_name) do
-    DynamicSupervisor.which_children(@name)
-    |> Enum.map(fn {_, account_proc_pid, _, _} ->
-      Registry.keys(registry_name, account_proc_pid)
-      |> List.first()
-    end)
-    |> Enum.sort()
-  end
-
-  def process_exists?(hash, registry_name) do
-    case Registry.lookup(registry_name, hash) do
-      [] -> false
-      _ -> true
-    end
-  end
-
-  def process_exists?(hash) do
-    case Registry.lookup(@registry_name, hash) do
-      [] -> false
-      _ -> true
-    end
   end
 end

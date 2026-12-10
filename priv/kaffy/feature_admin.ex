@@ -1,48 +1,28 @@
 defmodule Membership.FeatureAdmin do
   @moduledoc """
-  Configuration for prices in Kaffy admin.
+  Kaffy admin configuration for Membership.Feature.
   """
-
-  import Phoenix.Component
-
   alias Membership.Feature
 
-  def create_changeset(schema, attrs) do
-    Feature.changeset(schema, attrs)
-  end
+  def plural_name(_), do: "Features"
+  def singular_name(_), do: "Feature"
 
-  def update_changeset(schema, attrs) do
-    Feature.changeset(schema, attrs)
-  end
+  def create_changeset(schema, attrs), do: Feature.changeset(schema, attrs)
+  def update_changeset(schema, attrs), do: Feature.changeset(schema, attrs)
 
   def index(_) do
     [
-      name: %{
-        name: "features"
-      }
+      identifier: %{name: "Identifier"},
+      name: %{name: "Name"}
     ]
   end
 
   def form_fields(_) do
     [
+      identifier: nil,
       name: nil
     ]
   end
 
-  def insert(conn, _changeset) do
-    name = conn.params["feature"]["name"]
-
-    Feature.create(name, name)
-  end
-
-  def delete(conn, _changeset) do
-    with %{params: %{"ids" => id}} <- conn,
-         {:ok, data} <- Feature.get(id),
-         :ok <- Membership.delete_feature(data) do
-      {:ok, data}
-    else
-      error ->
-        {:error, error}
-    end
-  end
+  def ordering(_), do: [asc: :identifier]
 end
