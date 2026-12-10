@@ -1,48 +1,28 @@
 defmodule Membership.RoleAdmin do
   @moduledoc """
-  Configuration for roles in Kaffy admin.
+  Kaffy admin configuration for Membership.Role.
   """
-
-  import Phoenix.Component
-
   alias Membership.Role
 
-  def create_changeset(schema, attrs) do
-    Role.changeset(schema, attrs)
-  end
+  def plural_name(_), do: "Roles"
+  def singular_name(_), do: "Role"
 
-  def update_changeset(schema, attrs) do
-    Role.changeset(schema, attrs)
-  end
+  def create_changeset(schema, attrs), do: Role.changeset(schema, attrs)
+  def update_changeset(schema, attrs), do: Role.changeset(schema, attrs)
 
   def index(_) do
     [
-      name: %{
-        name: "roles"
-      }
+      identifier: %{name: "Identifier"},
+      name: %{name: "Name"}
     ]
   end
 
   def form_fields(_) do
     [
+      identifier: nil,
       name: nil
     ]
   end
 
-  def insert(conn, _changeset) do
-    name = conn.params["role"]["name"]
-
-    Role.create(name, name)
-  end
-
-  def delete(conn, _changeset) do
-    with %{params: %{"ids" => id}} <- conn,
-         {:ok, data} <- Role.get(id),
-         :ok <- Membership.delete_role(data) do
-      {:ok, data}
-    else
-      error ->
-        {:error, error}
-    end
-  end
+  def ordering(_), do: [asc: :identifier]
 end

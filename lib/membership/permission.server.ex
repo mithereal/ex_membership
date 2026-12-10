@@ -2,8 +2,7 @@ defmodule Membership.Permission.Server do
   use GenServer
 
   @moduledoc """
-  Service
-    this will store the member state
+  GenServer managing per-module ETS permission tables.
   """
 
   @registry_name :module_permissions
@@ -18,51 +17,44 @@ defmodule Membership.Permission.Server do
   end
 
   @impl true
-  def init(init_arg) when is_bitstring(init_arg) do
-    ref =
-      :ets.new(String.to_atom(init_arg), [
-        :set,
-        :named_table,
-        :public,
-        read_concurrency: true,
-        write_concurrency: false
-      ])
-
-    {:ok, %{ref: ref}}
+  def init(init_arg) when is_binary(init_arg) do
+    init(String.to_atom(init_arg))
   end
 
   @impl true
   def init(init_arg) when is_atom(init_arg) do
-    ref =
-      :ets.new(init_arg, [
-        :set,
-        :named_table,
-        :public,
-        read_concurrency: true,
-        write_concurrency: false
-      ])
+    table =
+      case :ets.whereis(init_arg) do
+        :undefined ->
+          :ets.new(init_arg, [
+            :set,
+            :named_table,
+            :public,
+            read_concurrency: true,
+            write_concurrency: false
+          ])
 
-    {:ok, %{ref: ref}}
+        ref ->
+          ref
+      end
+
+    {:ok, %{ref: table}}
   end
 
   def start_link(data) do
-    name = via_tuple(data)
-    GenServer.start_link(__MODULE__, data, name: name)
+    GenServer.start_link(__MODULE__, data, name: via_tuple(data))
   end
 
-  @doc false
   def via_tuple(id, registry \\ @registry_name) do
     {:via, Registry, {registry, id}}
   end
 
   def insert(module, name, value) do
-    module = via_tuple(module)
-    GenServer.cast(module, {:insert, {name, value}})
+    GenServer.cast(via_tuple(module), {:insert, {name, value}})
   end
 
   def add(module, name, value) do
-    module = via_tuple(module)
-    GenServer.cast(module, {:add, {name, value}})
+    GenServer.cast(via_tuple(module), {:add, {name, value}})
   end
 
   @impl true
@@ -71,16 +63,15 @@ defmodule Membership.Permission.Server do
     {:noreply, state}
   end
 
+  @impl true
   def handle_cast({:add, {name, value}}, state) do
     current =
       case lookup(name, state.ref) do
         {:ok, nil} -> @default
-        {:ok, current} -> current
+        {:ok, val} -> val
       end
 
-    uniq = Enum.uniq(current ++ [value])
-
-    :ets.insert(state.ref, {name, uniq})
+    :ets.insert(state.ref, {name, Enum.uniq(current ++ [value])})
     {:noreply, state}
   end
 

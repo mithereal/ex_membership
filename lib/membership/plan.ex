@@ -1,13 +1,12 @@
 defmodule Membership.Plan do
   @moduledoc """
-  Plan is main representation of a single plan
+  Plan is the main representation of a single plan, its features, and its metered allowances.
   """
   use Membership.Schema
   import Ecto.Query
 
   alias Membership.Feature
   alias Membership.Plan
-  alias Membership.Plan.Server
   alias Membership.PlanFeatures
 
   @typedoc "A plan struct"
@@ -23,15 +22,16 @@ defmodule Membership.Plan do
     field(:identifier, :string)
     field(:name, :string)
 
+    has_many(:allowances, Membership.PlanAllowance, foreign_key: :plan_id)
+
     many_to_many(:features, Feature,
       join_through: PlanFeatures,
       on_replace: :delete
     )
   end
 
-  def changeset(%Plan{} = struct, params = %Plan{}) do
-    params = %{id: params.id, identifier: params.identifier, name: params.name}
-    changeset(struct, params)
+  def changeset(%Plan{} = struct, %Plan{} = params) do
+    changeset(struct, %{id: params.id, identifier: params.identifier, name: params.name})
   end
 
   def changeset(%Plan{} = struct, params) do
@@ -43,80 +43,60 @@ defmodule Membership.Plan do
   end
 
   def build(identifier, name, features \\ []) do
-    changeset(%Plan{}, %{
-      identifier: identifier,
-      name: name,
-      features: features
-    })
+    changeset(%Plan{}, %{identifier: identifier, name: name, features: features})
     |> Ecto.Changeset.apply_changes()
   end
 
   def create(identifier, name, features \\ []) do
     repo = Membership.Repo.repo()
 
-    plan =
-      changeset(%Plan{}, %{
-        identifier: identifier,
-        name: name
-      })
+    {:ok, plan} =
+      changeset(%Plan{}, %{identifier: identifier, name: name})
       |> repo.insert_or_update()
 
-    Enum.map(features, fn f ->
-      Feature.create(f.identifier, f.name)
-      |> Plan.grant(plan)
+    Enum.each(features, fn f ->
+      {:ok, feature} = Feature.create(f.identifier, f.name)
+      grant(plan, feature)
     end)
+
+    {:ok, plan}
   end
 
-  def create(plan = %Plan{}) do
-    create(plan.identifier, plan.name, plan.features)
-  end
+  def create(%Plan{} = plan), do: create(plan.identifier, plan.name, plan.features)
 
   def table, do: :membership_plans
 
-  @doc """
-  Grant given grant type to a feature.
+  def set_allowance(%Plan{} = plan, %Membership.Meter{} = meter, attrs \\ %{}) do
+    Membership.PlanAllowance.set(plan, meter, attrs)
+  end
 
-  ## Examples
+  def set_allowance(%Plan{} = plan, meter_slug, attrs) when is_binary(meter_slug) or is_atom(meter_slug) do
+    case Membership.Meter.get_by_slug(meter_slug) do
+      nil -> {:error, :meter_not_found}
+      meter -> Membership.PlanAllowance.set(plan, meter, attrs)
+    end
+  end
 
-  Function accepts either `Membership.Plan` or `Membership.Feature` grants.
-  Function is merging existing grants with the new ones, so calling grant with same
-  grants will not duplicate entries in table.
-
-  To grant particular feature to a given plan
-
-      iex> Membership.Plan.grant(%Membership.Feature{id: 1}, %Membership.Plan{id: 1})
-
-  To grant particular feature to a given plan
-
-      iex> Membership.Plan.grant(%Membership.Plan{id: 1}, %Membership.Feature{id: 1})
-
-  """
-
-  @spec grant(Plan.t(), Plan.t() | Feature.t()) :: Member.t()
+  @spec grant(Plan.t() | map(), Plan.t() | Feature.t()) :: any()
   def grant(%Plan{id: id} = _plan, %Feature{id: feature_id} = _feature) do
-    # Preload Plan features
     repo = Membership.Repo.repo()
     plan = Plan |> repo.get!(id)
     feature = Feature |> repo.get!(feature_id)
 
     revoke(feature, plan)
 
-    %PlanFeatures{plan_id: plan.id, feature_id: feature.id}
-    |> repo.insert()
+    res =
+      %PlanFeatures{plan_id: plan.id, feature_id: feature.id}
+      |> repo.insert()
 
-    Server.reload()
+    Membership.plan_server().reload()
+    res
   end
 
-  def grant(%{plan: %Plan{id: _pid} = plan}, %Feature{id: _id} = feature) do
-    grant(plan, feature)
-  end
+  def grant(%{plan: %Plan{} = plan}, %Feature{} = feature), do: grant(plan, feature)
 
-  def grant(%{plan_id: id}, %Feature{id: _id} = feature) do
-    repo = Membership.Repo.repo()
-
-    Plan
-    |> repo.get!(id)
-    |> grant(feature)
+  def grant(%{plan_id: id}, %Feature{} = feature) do
+    Membership.Repo.repo() |> then(& &1.get!(Plan, id)) |> grant(feature)
   end
 
   def grant(%Feature{id: feature_id} = _feature, %Plan{id: id} = _plan) do
@@ -126,79 +106,49 @@ defmodule Membership.Plan do
 
     revoke(feature, plan)
 
-    %PlanFeatures{plan_id: plan.id, feature_id: feature.id}
-    |> repo.insert()
+    res =
+      %PlanFeatures{plan_id: plan.id, feature_id: feature.id}
+      |> repo.insert()
 
-    Server.reload()
+    Membership.plan_server().reload()
+    res
   end
 
-  def grant(%{feature: feature}, %Plan{id: _id} = plan) do
-    grant(plan, feature)
-  end
-
-  def grant(%{feature_id: id}, %Plan{id: _id} = plan) do
-    grant(plan, %Feature{id: id})
-  end
-
+  def grant(%{feature: feature}, %Plan{} = plan), do: grant(plan, feature)
+  def grant(%{feature_id: id}, %Plan{} = plan), do: grant(plan, %Feature{id: id})
   def grant(_, _), do: raise(ArgumentError, message: "Bad arguments for giving grant")
-
   def grant(_, _, _), do: raise(ArgumentError, message: "Bad arguments for giving grant")
-
-  @doc """
-  Revoke given grant type from a member.
-
-  ## Examples
-
-  Function accepts either `Membership.Plan` or `Membership.Feature` grants.
-  Function is directly opposite of `Membership.Member.grant/2`
-
-  To revoke particular feature from a given plan
-
-      iex> Membership.Plan.revoke(%Membership.Feature{id: 1}, %Membership.Plan{id: 1})
-
-  To revoke particular plan from a given feature
-
-      iex> Membership.Plan.revoke(%Membership.Plan{id: 1}, %Membership.Feature{id: 1})
-
-  """
-  @spec revoke(Plan.t(), Plan.t() | Feature.t()) :: Member.t()
-  def revoke(%Plan{id: id} = _, %Feature{id: _id} = feature) do
+  @spec revoke(Plan.t() | map(), Plan.t() | Feature.t()) :: any()
+  def revoke(%Plan{id: id} = _, %Feature{} = feature) do
     repo = Membership.Repo.repo()
 
-    from(pa in PlanFeatures)
-    |> where([pr], pr.plan_id == ^id and pr.feature_id == ^feature.id)
-    |> repo.delete_all()
+    res =
+      from(pa in PlanFeatures)
+      |> where([pr], pr.plan_id == ^id and pr.feature_id == ^feature.id)
+      |> repo.delete_all()
+
+    Membership.plan_server().reload()
+    res
   end
 
-  def revoke(%{plan: %Plan{id: _pid} = plan}, %Feature{id: _id} = feature) do
-    revoke(plan, feature)
-  end
+  def revoke(%{plan: %Plan{} = plan}, %Feature{} = feature), do: revoke(plan, feature)
+  def revoke(%{plan_id: id}, %Feature{} = feature), do: revoke(%Plan{id: id}, feature)
 
-  def revoke(%{feature_id: id}, %Feature{id: _id} = feature) do
-    revoke(%Plan{id: id}, feature)
-  end
-
-  def revoke(%Feature{id: id} = _, %Plan{id: _id} = plan) do
+  def revoke(%Feature{id: id} = _, %Plan{} = plan) do
     repo = Membership.Repo.repo()
 
-    from(pa in PlanFeatures)
-    |> where([pr], pr.feature_id == ^id and pr.plan_id == ^plan.id)
-    |> repo.delete_all()
+    res =
+      from(pa in PlanFeatures)
+      |> where([pr], pr.feature_id == ^id and pr.plan_id == ^plan.id)
+      |> repo.delete_all()
+
+    Membership.plan_server().reload()
+    res
   end
 
-  def revoke(
-        %{feature: %Feature{id: _pid} = feature},
-        %Plan{id: _id} = plan
-      ) do
-    revoke(plan, feature)
-  end
-
-  def revoke(%{feature_id: id}, %Plan{id: _id} = plan) do
-    revoke(%Feature{id: id}, plan)
-  end
-
+  def revoke(%{feature: %Feature{} = feature}, %Plan{} = plan), do: revoke(plan, feature)
+  def revoke(%{feature_id: id}, %Plan{} = plan), do: revoke(%Feature{id: id}, plan)
   def revoke(_, _), do: raise(ArgumentError, message: "Bad arguments for revoking grant")
-
   def revoke(_, _, _), do: raise(ArgumentError, message: "Bad arguments for revoking grant")
 
   def load_plan_feature(plan, %{
@@ -208,15 +158,12 @@ defmodule Membership.Plan do
       }) do
     repo = Membership.Repo.repo()
 
-    FeaturePlans
-    |> where(
-      [e],
-      e.plan_id == ^plan.id and e.feature_id == ^feature_id
-    )
+    PlanFeatures
+    |> where([e], e.plan_id == ^plan.id and e.feature_id == ^feature_id)
     |> repo.one()
   end
 
-  def all() do
+  def all do
     repo = Membership.Repo.repo()
 
     repo.all(Membership.Plan)

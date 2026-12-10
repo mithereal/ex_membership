@@ -1,16 +1,10 @@
 defmodule Membership.Plan.Server do
   use GenServer
 
-  @update_check_time 50000
-
-  @moduledoc """
-  Plan
-    this will store/fetch the {plan, features} into ets
-  """
+  @update_check_time 50_000
+  @name :membership_plans
 
   require Logger
-
-  @name :membership_plans
 
   def child_spec(data) do
     %{
@@ -23,15 +17,20 @@ defmodule Membership.Plan.Server do
   @impl true
   def init(_init_arg) do
     ref =
-      :ets.new(@name, [
-        :set,
-        :named_table,
-        :public,
-        read_concurrency: true,
-        write_concurrency: false
-      ])
+      case :ets.whereis(@name) do
+        :undefined ->
+          :ets.new(@name, [
+            :set,
+            :named_table,
+            :public,
+            read_concurrency: true,
+            write_concurrency: false
+          ])
 
-    Process.send_after(self(), :check_update, @update_check_time)
+        existing ->
+          existing
+      end
+
     {:ok, %{ref: ref}, {:continue, :start_task}}
   end
 
@@ -39,33 +38,27 @@ defmodule Membership.Plan.Server do
     GenServer.start_link(__MODULE__, data, name: @name)
   end
 
-  def reload() do
+  def reload do
     GenServer.cast(@name, :load)
   end
 
   @impl true
   def handle_cast(:load, state) do
-    plans =
-      Membership.Plan.all()
-
-    :ets.insert(@name, plans)
+    :ets.insert(@name, Membership.Plan.all())
     {:noreply, state}
   end
 
   @impl true
   def handle_info(:check_update, state) do
-    Logger.info("Reloading Plans.")
-
-    plans =
-      Membership.Plan.all()
-
-    :ets.insert(@name, plans)
+    Logger.debug("Reloading Plans.")
+    :ets.insert(@name, Membership.Plan.all())
     Process.send_after(self(), :check_update, @update_check_time)
     {:noreply, state}
   end
 
   @impl true
   def handle_continue(:start_task, state) do
+    :ets.insert(@name, Membership.Plan.all())
     Process.send_after(self(), :check_update, @update_check_time)
     {:noreply, state}
   end
