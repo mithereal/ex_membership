@@ -9,7 +9,7 @@ defmodule Membership.Config do
 
   def key_type() do
     case Application.get_env(:ex_membership, :primary_key_type) do
-      nil -> :integer
+      nil -> :id
       _ -> :binary_id
     end
   end
