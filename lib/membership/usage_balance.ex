@@ -77,5 +77,3 @@ defmodule Membership.UsageBalance do
 
   def table, do: :membership_usage_balances
 end
-
-

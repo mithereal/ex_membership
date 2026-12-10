@@ -62,7 +62,10 @@ defmodule Membership.MeteringTest do
       refute Membership.within_quota?(member, "api_calls", 1_501)
 
       override_feat = insert(:feature, identifier: "ent_override", name: "Override")
-      {:ok, _} = FeatureLimit.set(override_feat, meter, %{limit_units: 5_000, limit_mode: "override"})
+
+      {:ok, _} =
+        FeatureLimit.set(override_feat, meter, %{limit_units: 5_000, limit_mode: "override"})
+
       Member.grant(member, override_feat, "required")
       assert Membership.within_quota?(member, "api_calls", 5_500)
 
@@ -73,6 +76,7 @@ defmodule Membership.MeteringTest do
       refute Membership.within_quota?(member, "api_calls", 2_001)
     end
   end
+
   describe "Cycle rollovers & graduated overage rating" do
     test "carries unused units up to rollover_cap_units", %{
       meter: meter,
@@ -85,7 +89,11 @@ defmodule Membership.MeteringTest do
       p1_start = ~U[2026-01-01 00:00:00.000000Z]
       p1_end = ~U[2026-02-01 00:00:00.000000Z]
       {:ok, _} = Metering.sync_cycle_balances(member, p1_start, p1_end)
-      {:ok, _} = Membership.record_usage(member, "api_calls", 400, recorded_at: ~U[2026-01-15 00:00:00.000000Z])
+
+      {:ok, _} =
+        Membership.record_usage(member, "api_calls", 400,
+          recorded_at: ~U[2026-01-15 00:00:00.000000Z]
+        )
 
       p2_end = ~U[2026-03-01 00:00:00.000000Z]
       {:ok, [feb_bal]} = Metering.sync_cycle_balances(member, p1_end, p2_end)

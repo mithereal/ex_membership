@@ -170,7 +170,6 @@ defmodule Membership do
     end
   end
 
-
   @doc """
   Macro for wrapping protected code
 
@@ -272,7 +271,7 @@ defmodule Membership do
       end
 
   """
-    defmacro calculated(current_member, func_name) when is_atom(func_name) do
+  defmacro calculated(current_member, func_name) when is_atom(func_name) do
     quote do
       server = Membership.member_server()
       {:ok, current_member} = server.show(unquote(current_member))
@@ -490,7 +489,8 @@ defmodule Membership do
 
   @doc false
   @spec load_and_store_member!(integer() | binary(), map()) :: Membership.Member.t() | nil
-  def load_and_store_member!(member_id, opts) when is_integer(member_id) or is_binary(member_id) do
+  def load_and_store_member!(member_id, opts)
+      when is_integer(member_id) or is_binary(member_id) do
     opts = opts || %{}
     repo = Membership.Repo.repo()
     sup = memberships_supervisor()
@@ -635,8 +635,6 @@ defmodule Membership do
     end
   end
 
-  
-
   @doc """
   Requires a feature within permissions block
 
@@ -683,7 +681,7 @@ defmodule Membership do
     |> Enum.map(&Module.concat/1)
   end
 
-    @doc """
+  @doc """
   Returns the configured metering implementation (defaults to `Membership.Metering`).
   Override in parent app via `config :ex_membership, metering: MyApp.CustomMetering`.
   """
@@ -729,12 +727,30 @@ defmodule Membership do
   end
 
   def role_server, do: Application.get_env(:ex_membership, :role_server, Membership.Role.Server)
-  def member_server, do: Application.get_env(:ex_membership, :member_server, Membership.Member.Server)
-  def permission_server, do: Application.get_env(:ex_membership, :permission_server, Membership.Permission.Server)
-  def plan_server, do: Application.get_env(:ex_membership, :plan_server, Membership.Plan.Server)
-  def memberships_supervisor, do: Application.get_env(:ex_membership, :memberships_supervisor, Membership.Memberships.Supervisor)
-  def permissions_supervisor, do: Application.get_env(:ex_membership, :permissions_supervisor, Membership.Permissions.Supervisor)
 
+  def member_server,
+    do: Application.get_env(:ex_membership, :member_server, Membership.Member.Server)
+
+  def permission_server,
+    do: Application.get_env(:ex_membership, :permission_server, Membership.Permission.Server)
+
+  def plan_server, do: Application.get_env(:ex_membership, :plan_server, Membership.Plan.Server)
+
+  def memberships_supervisor,
+    do:
+      Application.get_env(
+        :ex_membership,
+        :memberships_supervisor,
+        Membership.Memberships.Supervisor
+      )
+
+  def permissions_supervisor,
+    do:
+      Application.get_env(
+        :ex_membership,
+        :permissions_supervisor,
+        Membership.Permissions.Supervisor
+      )
 
   @doc """
   DSL helper inside `permissions` blocks to gate a function on metered quota.
@@ -747,7 +763,6 @@ defmodule Membership do
       server.add_to_calculated_registry(current_member, {unquote(func_name), [result]})
     end
   end
-
 
   @doc """
   List version.
@@ -788,12 +803,11 @@ defmodule Membership do
             schema: Membership.PlanFeatures
           ]
         ],
-          meter: [admin: Membership.MeterAdmin, schema: Membership.Meter],
-          plan_allowance: [admin: Membership.PlanAllowanceAdmin, schema: Membership.PlanAllowance],
-          feature_limit: [admin: Membership.FeatureLimitAdmin, schema: Membership.FeatureLimit],
-          usage_balance: [admin: Membership.UsageBalanceAdmin, schema: Membership.UsageBalance],
-          usage_event: [admin: Membership.UsageEventAdmin, schema: Membership.UsageEvent]
-
+        meter: [admin: Membership.MeterAdmin, schema: Membership.Meter],
+        plan_allowance: [admin: Membership.PlanAllowanceAdmin, schema: Membership.PlanAllowance],
+        feature_limit: [admin: Membership.FeatureLimitAdmin, schema: Membership.FeatureLimit],
+        usage_balance: [admin: Membership.UsageBalanceAdmin, schema: Membership.UsageBalance],
+        usage_event: [admin: Membership.UsageEventAdmin, schema: Membership.UsageEvent]
       ]
     ]
   end

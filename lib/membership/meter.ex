@@ -11,23 +11,31 @@ defmodule Membership.Meter do
   @reset_periods ~w(billing_cycle monthly daily never)
 
   schema "membership_meters" do
-    field :slug, :string
-    field :name, :string
-    field :unit_label, :string, default: "units"
-    field :aggregation_type, :string, default: "sum"
-    field :reset_period, :string, default: "billing_cycle"
-    field :active, :boolean, default: true
-    field :metadata, :map, default: %{}
+    field(:slug, :string)
+    field(:name, :string)
+    field(:unit_label, :string, default: "units")
+    field(:aggregation_type, :string, default: "sum")
+    field(:reset_period, :string, default: "billing_cycle")
+    field(:active, :boolean, default: true)
+    field(:metadata, :map, default: %{})
 
-    has_many :plan_allowances, Membership.PlanAllowance
-    has_many :usage_balances, Membership.UsageBalance
+    has_many(:plan_allowances, Membership.PlanAllowance)
+    has_many(:usage_balances, Membership.UsageBalance)
 
     timestamps(type: :utc_datetime_usec)
   end
 
   def changeset(struct \\ %__MODULE__{}, params) do
     struct
-    |> cast(params, [:slug, :name, :unit_label, :aggregation_type, :reset_period, :active, :metadata])
+    |> cast(params, [
+      :slug,
+      :name,
+      :unit_label,
+      :aggregation_type,
+      :reset_period,
+      :active,
+      :metadata
+    ])
     |> validate_required([:slug, :name])
     |> validate_inclusion(:aggregation_type, @aggregation_types)
     |> validate_inclusion(:reset_period, @reset_periods)

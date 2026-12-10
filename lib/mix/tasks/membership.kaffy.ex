@@ -29,7 +29,10 @@ defmodule Mix.Tasks.Membership.Kaffy do
     File.mkdir_p!(target_dir)
 
     Enum.each(@files, fn file ->
-      Mix.Generator.create_file(Path.join(target_dir, file), EEx.eval_file(Path.join(priv_dir, file)))
+      Mix.Generator.create_file(
+        Path.join(target_dir, file),
+        EEx.eval_file(Path.join(priv_dir, file))
+      )
     end)
   end
 end

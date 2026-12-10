@@ -61,7 +61,8 @@ defmodule Membership.Feature do
     Membership.FeatureLimit.set(feature, meter, attrs)
   end
 
-  def set_limit(%Feature{} = feature, meter_slug, attrs) when is_binary(meter_slug) or is_atom(meter_slug) do
+  def set_limit(%Feature{} = feature, meter_slug, attrs)
+      when is_binary(meter_slug) or is_atom(meter_slug) do
     case Membership.Meter.get_by_slug(meter_slug) do
       nil -> {:error, :meter_not_found}
       meter -> Membership.FeatureLimit.set(feature, meter, attrs)
@@ -112,7 +113,9 @@ defmodule Membership.Feature do
   def grant(%Role{} = role, %Feature{} = feature), do: grant(feature, role)
   def grant(_, _), do: raise(ArgumentError, message: "Bad arguments for giving grant")
   def grant(_, _, _), do: raise(ArgumentError, message: "Bad arguments for giving grant")
-  @spec revoke(Feature.t() | Plan.t() | Role.t() | map(), Feature.t() | Plan.t() | Role.t()) :: any()
+
+  @spec revoke(Feature.t() | Plan.t() | Role.t() | map(), Feature.t() | Plan.t() | Role.t()) ::
+          any()
   def revoke(%Feature{id: id} = _, %Plan{id: plan_id} = _) do
     repo = Membership.Repo.repo()
 

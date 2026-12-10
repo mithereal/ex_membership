@@ -48,7 +48,11 @@ defmodule Membership.Rating do
             b.period_start >= ^period_start and b.period_end <= ^period_end
       )
       |> repo.update_all(
-        set: [status: "billed", billed_at: DateTime.utc_now(), external_invoice_ref: to_string(invoice_ref)]
+        set: [
+          status: "billed",
+          billed_at: DateTime.utc_now(),
+          external_invoice_ref: to_string(invoice_ref)
+        ]
       )
 
       :ok
@@ -66,7 +70,11 @@ defmodule Membership.Rating do
           bal |> UsageBalance.changeset(%{billed_overage_units: overage}) |> repo.update!()
           rate_graduated_tiers(bal, overage, tiers)
 
-        %{overage_policy: "charge_overage", overage_unit_price_cents: unit_cents, overage_batch_size: batch}
+        %{
+          overage_policy: "charge_overage",
+          overage_unit_price_cents: unit_cents,
+          overage_batch_size: batch
+        }
         when unit_cents > 0 ->
           batches = div(overage + batch - 1, batch)
           bal |> UsageBalance.changeset(%{billed_overage_units: overage}) |> repo.update!()
@@ -108,7 +116,8 @@ defmodule Membership.Rating do
             item = %{
               balance_id: bal.id,
               meter_slug: bal.meter.slug,
-              description: "#{bal.meter.name} overage tier (#{units_in_tier} #{bal.meter.unit_label})",
+              description:
+                "#{bal.meter.name} overage tier (#{units_in_tier} #{bal.meter.unit_label})",
               overage_units: units_in_tier,
               billable_batches: batches,
               unit_amount_cents: unit_cents,
@@ -134,7 +143,10 @@ defmodule Membership.Rating do
       end)
 
     feature_rate ||
-      from(pa in PlanAllowance, where: pa.plan_id == ^bal.plan_id and pa.meter_id == ^bal.meter_id, limit: 1)
+      from(pa in PlanAllowance,
+        where: pa.plan_id == ^bal.plan_id and pa.meter_id == ^bal.meter_id,
+        limit: 1
+      )
       |> repo.one()
   end
 

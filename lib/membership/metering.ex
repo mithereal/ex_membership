@@ -69,7 +69,8 @@ defmodule Membership.Metering do
   end
 
   @impl Membership.Metering.Behaviour
-  def grant_topup(member_or_actor, meter_slug, units, opts \\ []) when is_integer(units) and units > 0 do
+  def grant_topup(member_or_actor, meter_slug, units, opts \\ [])
+      when is_integer(units) and units > 0 do
     repo = Membership.Repo.repo()
     now = Keyword.get(opts, :recorded_at, DateTime.utc_now())
     idem_key = Keyword.get(opts, :idempotency_key)
@@ -88,11 +89,18 @@ defmodule Membership.Metering do
               usage_balance_id: balance.id,
               idempotency_key: "topup:#{idem_key}",
               quantity: 0,
-              metadata: Map.merge(Keyword.get(opts, :metadata, %{}), %{"type" => "topup", "units" => units}),
+              metadata:
+                Map.merge(Keyword.get(opts, :metadata, %{}), %{
+                  "type" => "topup",
+                  "units" => units
+                }),
               recorded_at: now
             })
 
-          case repo.insert(cs, on_conflict: :nothing, conflict_target: [:meter_id, :idempotency_key]) do
+          case repo.insert(cs,
+                 on_conflict: :nothing,
+                 conflict_target: [:meter_id, :idempotency_key]
+               ) do
             {:ok, %UsageEvent{id: nil}} -> balance
             {:ok, _} -> increment_topup!(repo, balance.id, units)
             {:error, err} -> repo.rollback(err)
@@ -106,6 +114,7 @@ defmodule Membership.Metering do
       {:error, reason} -> {:error, reason}
     end
   end
+
   @impl Membership.Metering.Behaviour
   def record_usage(member_or_actor, meter_slug, quantity \\ 1, opts \\ []) do
     repo = Membership.Repo.repo()
@@ -131,7 +140,10 @@ defmodule Membership.Metering do
             recorded_at: now
           })
 
-        case repo.insert(changeset, on_conflict: :nothing, conflict_target: [:meter_id, :idempotency_key]) do
+        case repo.insert(changeset,
+               on_conflict: :nothing,
+               conflict_target: [:meter_id, :idempotency_key]
+             ) do
           {:ok, %UsageEvent{id: nil}} ->
             balance
 
@@ -199,15 +211,28 @@ defmodule Membership.Metering do
       |> Enum.filter(&(&1.meter_id == meter_id))
 
     base_units = Enum.sum(Enum.map(plan_allowances, & &1.included_units))
-    override_units = feature_limits |> Enum.filter(&(&1.limit_mode == "override")) |> Enum.map(& &1.limit_units)
-    additive_units = feature_limits |> Enum.filter(&(&1.limit_mode == "additive")) |> Enum.map(& &1.limit_units) |> Enum.sum()
-    cap_units = feature_limits |> Enum.filter(&(&1.limit_mode == "cap")) |> Enum.map(& &1.limit_units)
+
+    override_units =
+      feature_limits |> Enum.filter(&(&1.limit_mode == "override")) |> Enum.map(& &1.limit_units)
+
+    additive_units =
+      feature_limits
+      |> Enum.filter(&(&1.limit_mode == "additive"))
+      |> Enum.map(& &1.limit_units)
+      |> Enum.sum()
+
+    cap_units =
+      feature_limits |> Enum.filter(&(&1.limit_mode == "cap")) |> Enum.map(& &1.limit_units)
 
     starting_units = if override_units == [], do: base_units, else: Enum.max(override_units)
     uncapped_total = starting_units + additive_units
-    final_total = if cap_units == [], do: uncapped_total, else: min(uncapped_total, Enum.min(cap_units))
 
-    policies = Enum.map(plan_allowances, & &1.overage_policy) ++ Enum.map(feature_limits, & &1.overage_policy)
+    final_total =
+      if cap_units == [], do: uncapped_total, else: min(uncapped_total, Enum.min(cap_units))
+
+    policies =
+      Enum.map(plan_allowances, & &1.overage_policy) ++
+        Enum.map(feature_limits, & &1.overage_policy)
 
     policy =
       cond do
@@ -222,7 +247,11 @@ defmodule Membership.Metering do
       total_units: final_total,
       overage_policy: policy,
       rollover_cap: Enum.max(Enum.map(plan_allowances, & &1.rollover_cap_units), fn -> 0 end),
-      primary_plan_id: case plan_allowances do [first | _] -> first.plan_id; _ -> nil end
+      primary_plan_id:
+        case plan_allowances do
+          [first | _] -> first.plan_id
+          _ -> nil
+        end
     }
   end
 
@@ -282,7 +311,9 @@ defmodule Membership.Metering do
   defp upsert_balance(repo, attrs) do
     existing =
       from(b in UsageBalance,
-        where: b.member_id == ^attrs.member_id and b.meter_id == ^attrs.meter_id and b.period_start == ^attrs.period_start
+        where:
+          b.member_id == ^attrs.member_id and b.meter_id == ^attrs.meter_id and
+            b.period_start == ^attrs.period_start
       )
       |> repo.one()
 
@@ -292,31 +323,58 @@ defmodule Membership.Metering do
 
       bal ->
         bal
-        |> UsageBalance.changeset(Map.take(attrs, [:allowance_units, :feature_bonus_units, :rollover_units, :plan_id, :period_end]))
+        |> UsageBalance.changeset(
+          Map.take(attrs, [
+            :allowance_units,
+            :feature_bonus_units,
+            :rollover_units,
+            :plan_id,
+            :period_end
+          ])
+        )
         |> repo.update!()
     end
   end
 
   defp apply_aggregation!(repo, %Meter{aggregation_type: "sum"}, balance, quantity, _vk) do
-    {1, [updated]} = from(b in UsageBalance, where: b.id == ^balance.id, select: b) |> repo.update_all(inc: [consumed_units: quantity])
+    {1, [updated]} =
+      from(b in UsageBalance, where: b.id == ^balance.id, select: b)
+      |> repo.update_all(inc: [consumed_units: quantity])
+
     updated
   end
 
   defp apply_aggregation!(repo, %Meter{aggregation_type: "count"}, balance, _qty, _vk) do
-    {1, [updated]} = from(b in UsageBalance, where: b.id == ^balance.id, select: b) |> repo.update_all(inc: [consumed_units: 1])
+    {1, [updated]} =
+      from(b in UsageBalance, where: b.id == ^balance.id, select: b)
+      |> repo.update_all(inc: [consumed_units: 1])
+
     updated
   end
 
   defp apply_aggregation!(repo, %Meter{aggregation_type: "max"}, balance, quantity, _vk) do
-    if quantity > balance.consumed_units, do: balance |> UsageBalance.changeset(%{consumed_units: quantity}) |> repo.update!(), else: balance
+    if quantity > balance.consumed_units,
+      do: balance |> UsageBalance.changeset(%{consumed_units: quantity}) |> repo.update!(),
+      else: balance
   end
 
-  defp apply_aggregation!(repo, %Meter{aggregation_type: "unique_count"}, balance, _qty, value_key) do
+  defp apply_aggregation!(
+         repo,
+         %Meter{aggregation_type: "unique_count"},
+         balance,
+         _qty,
+         value_key
+       ) do
     distinct_count =
-      from(e in UsageEvent, where: e.usage_balance_id == ^balance.id and not is_nil(e.value_key), select: count(e.value_key, :distinct))
+      from(e in UsageEvent,
+        where: e.usage_balance_id == ^balance.id and not is_nil(e.value_key),
+        select: count(e.value_key, :distinct)
+      )
       |> repo.one()
 
-    balance |> UsageBalance.changeset(%{consumed_units: distinct_count || if(value_key, do: 1, else: 0)}) |> repo.update!()
+    balance
+    |> UsageBalance.changeset(%{consumed_units: distinct_count || if(value_key, do: 1, else: 0)})
+    |> repo.update!()
   end
 
   defp compute_rollover(_repo, _member_id, _meter_id, _period_start, 0), do: 0
@@ -324,7 +382,8 @@ defmodule Membership.Metering do
   defp compute_rollover(repo, member_id, meter_id, period_start, rollover_cap) do
     prev =
       from(b in UsageBalance,
-        where: b.member_id == ^member_id and b.meter_id == ^meter_id and b.period_end <= ^period_start,
+        where:
+          b.member_id == ^member_id and b.meter_id == ^meter_id and b.period_end <= ^period_start,
         order_by: [desc: b.period_end],
         limit: 1
       )
@@ -341,11 +400,15 @@ defmodule Membership.Metering do
     {s, DateTime.add(s, 86_400, :second)}
   end
 
-  defp default_period_bounds("never", now), do: {now, DateTime.add(now, 365 * 100 * 86_400, :second)}
+  defp default_period_bounds("never", now),
+    do: {now, DateTime.add(now, 365 * 100 * 86_400, :second)}
 
   defp default_period_bounds(_monthly_or_cycle, now) do
     s = %{now | day: 1, hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
-    next_month = if s.month == 12, do: %{s | year: s.year + 1, month: 1}, else: %{s | month: s.month + 1}
+
+    next_month =
+      if s.month == 12, do: %{s | year: s.year + 1, month: 1}, else: %{s | month: s.month + 1}
+
     {s, next_month}
   end
 

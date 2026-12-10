@@ -119,7 +119,9 @@ defmodule Membership.PlanAllowance do
           false
       end)
 
-    if valid?, do: changeset, else: add_error(changeset, :overage_tiers, "invalid tier bracket format")
+    if valid?,
+      do: changeset,
+      else: add_error(changeset, :overage_tiers, "invalid tier bracket format")
   end
 
   def table, do: :membership_plan_allowances

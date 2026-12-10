@@ -70,7 +70,8 @@ defmodule Membership.Plan do
     Membership.PlanAllowance.set(plan, meter, attrs)
   end
 
-  def set_allowance(%Plan{} = plan, meter_slug, attrs) when is_binary(meter_slug) or is_atom(meter_slug) do
+  def set_allowance(%Plan{} = plan, meter_slug, attrs)
+      when is_binary(meter_slug) or is_atom(meter_slug) do
     case Membership.Meter.get_by_slug(meter_slug) do
       nil -> {:error, :meter_not_found}
       meter -> Membership.PlanAllowance.set(plan, meter, attrs)

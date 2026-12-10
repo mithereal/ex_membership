@@ -85,7 +85,9 @@ defmodule Membership.FeatureLimit do
         changeset
 
       tiers when is_list(tiers) ->
-        normalized = Enum.map(tiers, fn tier -> Map.new(tier, fn {k, v} -> {to_string(k), v} end) end)
+        normalized =
+          Enum.map(tiers, fn tier -> Map.new(tier, fn {k, v} -> {to_string(k), v} end) end)
+
         put_change(changeset, :overage_tiers, normalized)
 
       _ ->
@@ -107,9 +109,10 @@ defmodule Membership.FeatureLimit do
           false
       end)
 
-    if valid?, do: changeset, else: add_error(changeset, :overage_tiers, "invalid tier bracket format")
+    if valid?,
+      do: changeset,
+      else: add_error(changeset, :overage_tiers, "invalid tier bracket format")
   end
 
   def table, do: :membership_feature_limits
 end
-

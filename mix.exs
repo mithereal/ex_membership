@@ -15,7 +15,7 @@ defmodule Membership.MixProject do
       description: description(),
       aliases: aliases(),
       test_coverage: [tool: ExCoveralls],
-      preferred_cli_env: [
+      cli: [
         coveralls: :test
       ],
       package: package(),
@@ -60,7 +60,7 @@ defmodule Membership.MixProject do
     "Elixir ACL library for managing user features, plans, roles, and metered usage limits with Ecto and Absinthe compatibility"
   end
 
-   defp package do
+  defp package do
     [
       files: ~w(lib priv .formatter.exs mix.exs README* ASH.md),
       licenses: ["GPL"],
@@ -94,7 +94,6 @@ defmodule Membership.MixProject do
       ]
     ]
   end
-
 
   defp dialyzer do
     [

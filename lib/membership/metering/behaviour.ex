@@ -4,10 +4,18 @@ defmodule Membership.Metering.Behaviour do
   ex_membership's metering engine, quota resolution, or rating logic.
   """
 
-  @callback sync_cycle_balances(member_or_actor :: any(), period_start :: DateTime.t(), period_end :: DateTime.t()) ::
+  @callback sync_cycle_balances(
+              member_or_actor :: any(),
+              period_start :: DateTime.t(),
+              period_end :: DateTime.t()
+            ) ::
               {:ok, [Membership.UsageBalance.t()]} | {:error, any()}
 
-  @callback within_quota?(member_or_actor :: any(), meter_slug :: atom() | String.t(), units :: pos_integer()) ::
+  @callback within_quota?(
+              member_or_actor :: any(),
+              meter_slug :: atom() | String.t(),
+              units :: pos_integer()
+            ) ::
               boolean()
 
   @callback record_usage(
