@@ -50,5 +50,15 @@ defmodule Membership.Meter do
     |> repo.insert()
   end
 
+  def get_by_slug(meter_slug) when is_binary(meter_slug) do
+    Membership.Repo.repo().get_by(__MODULE__, slug: meter_slug)
+  end
+
+  def get_by_slug(_), do: nil
+
+  def get_by_slug!(meter_slug) when is_binary(meter_slug) do
+    Membership.Repo.repo().get_by!(__MODULE__, slug: meter_slug)
+  end
+
   def table, do: :membership_meters
 end

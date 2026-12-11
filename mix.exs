@@ -43,7 +43,6 @@ defmodule Membership.MixProject do
       {:ecto_sqlite3, ">= 0.0.0", optional: true},
       {:ex_doc, ">= 0.0.0", only: :dev, runtime: false},
       {:optimus, "~> 0.1.0", only: :dev},
-      {:mix_test_watch, "~> 0.8", only: :dev, runtime: false},
       {:ex_machina, "~> 2.2", only: :test},
       {:faker, "~> 0.16", only: [:test, :dev]},
       {:excoveralls, "~> 0.14", only: [:test, :dev]},

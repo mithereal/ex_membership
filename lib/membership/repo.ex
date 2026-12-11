@@ -7,9 +7,6 @@ defmodule Membership.Repo do
   end
 
   def repo() do
-    case env(:ecto_repo) do
-      nil -> raise "Must define :ecto_repo for Membership to work properly."
-      r -> r
-    end
+    env(:ecto_repo) || Membership.DefaultRepo
   end
 end
