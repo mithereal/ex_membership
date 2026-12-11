@@ -66,7 +66,7 @@ defmodule Membership.Plan do
 
   def table, do: :membership_plans
 
-  def set_allowance(%Plan{} = plan, %Membership.Meter{} = meter, attrs \\ %{}) do
+  def set_allowance(%Plan{} = plan, %Membership.Meter{} = meter, attrs) do
     Membership.PlanAllowance.set(plan, meter, attrs)
   end
 

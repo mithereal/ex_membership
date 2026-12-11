@@ -57,7 +57,7 @@ defmodule Membership.Feature do
 
   def table, do: :membership_features
 
-  def set_limit(%Feature{} = feature, %Membership.Meter{} = meter, attrs \\ %{}) do
+  def set_limit(%Feature{} = feature, %Membership.Meter{} = meter, attrs) do
     Membership.FeatureLimit.set(feature, meter, attrs)
   end
 
